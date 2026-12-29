@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(MoviePlayer VERSION 0.3.1 LANGUAGES CXX RC)
+project(MoviePlayer VERSION 0.4.0 LANGUAGES CXX RC)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -33,6 +33,7 @@ set_target_properties(libmpv PROPERTIES
 
 add_executable(MoviePlayer WIN32
     src/main.cpp
+    src/Bookmarks.cpp
     src/ContextMenu.cpp
     src/ControlBar.cpp
     src/FileAssociation.cpp

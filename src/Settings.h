@@ -29,6 +29,8 @@ struct Preferences {
     RepeatMode repeat = RepeatMode::None;
     // Moving to another file in the playlist keeps the window's size unless this is on.
     bool fitWindowOnPlaylistChange = false;
+    // Going to a bookmark from the list removes it, as a place only needed once.
+    bool removeBookmarkOnJump = false;
 
     bool operator==(const Preferences&) const = default;
 };

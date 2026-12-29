@@ -49,6 +49,7 @@ constexpr D2D1_COLOR_F kLoopRegion{1.0f, 0.42f, 0.0f, 0.8f};
 constexpr D2D1_COLOR_F kLoopMark{1.0f, 0.42f, 0.0f, 1.0f};
 constexpr D2D1_COLOR_F kLoopPlayed{1.0f, 0.78f, 0.56f, 1.0f};
 constexpr D2D1_COLOR_F kChapterMark{1.0f, 0.85f, 0.0f, 1.0f};
+constexpr D2D1_COLOR_F kBookmarkMark{0.35f, 0.78f, 1.0f, 1.0f};
 constexpr D2D1_COLOR_F kScrimBottom{0.0f, 0.0f, 0.0f, 0.72f};
 constexpr D2D1_COLOR_F kScrimTop{0.0f, 0.0f, 0.0f, 0.0f};
 
@@ -225,6 +226,11 @@ void ControlBar::SetSeekPreview(std::optional<double> position) {
     Render();
 }
 
+void ControlBar::SetBookmarks(std::vector<double> positions) {
+    bookmarks_ = std::move(positions);
+    Render();
+}
+
 void ControlBar::SetHoveredPart(Part part) {
     hovered_ = part;
     Render();
@@ -296,6 +302,9 @@ ControlBar::Frame ControlBar::ComputeFrame(const Layout& layout) const {
             if (chapter.time > 0.0 && chapter.time < *playback_.duration) {
                 frame.chapterPixels.push_back(toPixels(chapter.time));
             }
+        }
+        for (const double bookmark : bookmarks_) {
+            frame.bookmarkPixels.push_back(toPixels(bookmark));
         }
     }
     frame.fullscreen = fullscreen_;
@@ -521,6 +530,11 @@ void ControlBar::DrawSeekTrack(const Layout& layout, const Frame& frame) {
     };
     brush_->SetColor(kChapterMark);
     for (const int pixels : frame.chapterPixels) {
+        drawMark(layout.trackLeft + static_cast<float>(pixels) * toDips, false);
+    }
+    // Bookmarks point at the track from above too, in their own color.
+    brush_->SetColor(kBookmarkMark);
+    for (const int pixels : frame.bookmarkPixels) {
         drawMark(layout.trackLeft + static_cast<float>(pixels) * toDips, false);
     }
     brush_->SetColor(kLoopMark);

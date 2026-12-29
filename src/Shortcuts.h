@@ -53,6 +53,8 @@ enum class ShortcutAction {
     PlaylistNext,
     PlaylistPrevious,
     PlaylistPanel,
+    BookmarkAdd,
+    BookmarkList,
     Count,
 };
 inline constexpr size_t kShortcutCount = static_cast<size_t>(ShortcutAction::Count);

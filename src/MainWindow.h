@@ -62,6 +62,11 @@ private:
     void RunDialog(const std::function<void()>& show);
     void OpenSettings();
     void ShowChapterList();
+    void AddBookmarkHere();
+    void ShowBookmarks(PopupPlace place);
+    // Seeks there, or opens its file and starts from there. Removes it if that's turned on.
+    void GoToBookmark(const Bookmark& bookmark);
+    void RefreshBookmarkMarks();
     // Starts a new playlist at index, and looks for the rest of the series if asked to.
     void StartPlaylist(std::vector<std::wstring> files, size_t index, const std::wstring& preferredSubtitle, bool findSeries);
     void PlayPlaylistItem(size_t index);
@@ -165,7 +170,8 @@ private:
     bool keepWindowSize_ = false;  // The next video comes from the playlist, so the window stays as it is.
     unsigned seriesSearch_ = 0;  // Counts searches, so a late result for an old playlist is ignored.
     bool seriesPending_ = false;
-    bool announcePending_ = false;  // A file was opened, and hasn't shown its name yet.
+    bool announcePending_ = false;
+    std::optional<double> pendingBookmarkSeek_;  // Where to go once the file being opened has loaded.  // A file was opened, and hasn't shown its name yet.
 
     // The video being opened, kept for another try in case it reads wrongly at first.
     // Empty once it has settled, or when it's on a drive that doesn't need this.

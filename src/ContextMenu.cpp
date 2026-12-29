@@ -23,6 +23,8 @@ constexpr UINT kStepForward = 11;
 constexpr UINT kStepBackward = 12;
 constexpr UINT kResetVideo = 13;
 constexpr UINT kResetAudioDelay = 14;
+constexpr UINT kAddBookmark = 16;
+constexpr UINT kShowBookmarks = 17;
 constexpr UINT kSpeedBase = 100;
 constexpr UINT kAspectBase = 120;
 constexpr UINT kRotationBase = 130;
@@ -123,6 +125,9 @@ HMENU BuildPlaybackMenu(const PlaybackState& state, bool fileOpen, const Shortcu
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AddItem(menu, kStepForward, WithKey(L"다음 프레임", shortcuts, ShortcutAction::FrameForward), false, fileOpen);
     AddItem(menu, kStepBackward, WithKey(L"이전 프레임", shortcuts, ShortcutAction::FrameBackward), false, fileOpen);
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    AddItem(menu, kAddBookmark, WithKey(L"책갈피 추가", shortcuts, ShortcutAction::BookmarkAdd), false, fileOpen);
+    AddItem(menu, kShowBookmarks, WithKey(L"책갈피 목록...", shortcuts, ShortcutAction::BookmarkList));
     return menu;
 }
 
@@ -208,6 +213,10 @@ MenuChoice ChoiceFromCommand(UINT command) {
         choice.encoding = command == kEncodingKorean ? SubtitleEncoding::Korean : SubtitleEncoding::Auto;
     } else if (command == kOpenSettings) {
         choice.action = MenuChoice::Action::OpenSettings;
+    } else if (command == kAddBookmark) {
+        choice.action = MenuChoice::Action::AddBookmark;
+    } else if (command == kShowBookmarks) {
+        choice.action = MenuChoice::Action::ShowBookmarks;
     }
     return choice;
 }
@@ -236,6 +245,92 @@ std::optional<size_t> ShowChapterMenu(HWND owner, PopupPlace place, const Playba
     const UINT command = TrackAt(menu, owner, place);
     DestroyMenu(menu);
     return command == 0 ? std::nullopt : std::optional<size_t>(command - 1);
+}
+
+BookmarkChoice ShowBookmarkMenu(HWND owner, PopupPlace place, const std::vector<Bookmark>& bookmarks, const std::wstring& currentFile,
+                                bool removeOnJump, const ShortcutTable& shortcuts) {
+    constexpr UINT kAdd = 1;
+    constexpr UINT kToggleRemoveOnJump = 2;
+    constexpr UINT kRemoveAllOfFile = 3;
+    // Menu item ids are 16 bits, which leaves room for 29,000 bookmarks.
+    constexpr UINT kPlayBase = 1000;
+    constexpr UINT kRemoveBase = 30000;
+    const auto isCurrent = [&](const Bookmark& bookmark) {
+        return !currentFile.empty() && _wcsicmp(bookmark.path.c_str(), currentFile.c_str()) == 0;
+    };
+    // The bookmarks come sorted by file, so each file's are together.
+    std::vector<std::pair<size_t, size_t>> otherFiles;  // First index and count of each.
+    bool anyCurrent = false;
+    for (size_t i = 0; i < bookmarks.size(); ++i) {
+        if (isCurrent(bookmarks[i])) {
+            anyCurrent = true;
+        } else if (!otherFiles.empty() && _wcsicmp(bookmarks[otherFiles.back().first].path.c_str(), bookmarks[i].path.c_str()) == 0) {
+            ++otherFiles.back().second;
+        } else {
+            otherFiles.emplace_back(i, 1);
+        }
+    }
+    const auto fileName = [](const std::wstring& path) { return EscapeForMenu(std::filesystem::path(path).filename().wstring()); };
+    // The same layout twice: once to go to a bookmark, once to remove one.
+    const auto addBookmarks = [&](HMENU menu, UINT base) {
+        for (size_t i = 0; i < bookmarks.size() && i < kRemoveBase - kPlayBase; ++i) {
+            if (isCurrent(bookmarks[i])) {
+                AddItem(menu, base + static_cast<UINT>(i), FormatTime(bookmarks[i].position));
+            }
+        }
+        if (anyCurrent && !otherFiles.empty()) {
+            AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        }
+        for (const auto& [first, count] : otherFiles) {
+            HMENU file = CreatePopupMenu();
+            for (size_t i = first; i < first + count && i < kRemoveBase - kPlayBase; ++i) {
+                AddItem(file, base + static_cast<UINT>(i), FormatTime(bookmarks[i].position));
+            }
+            AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(file), fileName(bookmarks[first].path).c_str());
+        }
+    };
+
+    HMENU menu = CreatePopupMenu();
+    AddItem(menu, kAdd, WithKey(L"지금 위치에 책갈피 추가", shortcuts, ShortcutAction::BookmarkAdd), false, !currentFile.empty());
+    AddItem(menu, kToggleRemoveOnJump, L"이동하면 책갈피 지우기", removeOnJump);
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    if (bookmarks.empty()) {
+        AddItem(menu, 0, L"책갈피가 없습니다", false, false);
+    } else {
+        if (!anyCurrent) {
+            AddItem(menu, 0, L"이 파일에는 책갈피가 없습니다", false, false);
+            if (!otherFiles.empty()) {
+                AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+            }
+        }
+        addBookmarks(menu, kPlayBase);
+        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        HMENU remove = CreatePopupMenu();
+        addBookmarks(remove, kRemoveBase);
+        if (anyCurrent) {
+            AppendMenuW(remove, MF_SEPARATOR, 0, nullptr);
+            AddItem(remove, kRemoveAllOfFile, L"이 파일의 책갈피 모두 지우기");
+        }
+        AppendMenuW(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(remove), L"지우기");
+    }
+    const UINT command = TrackAt(menu, owner, place);
+    DestroyMenu(menu);  // Also destroys the submenus.
+
+    BookmarkChoice choice;
+    if (command == kAdd) {
+        choice.action = BookmarkChoice::Action::Add;
+    } else if (command == kToggleRemoveOnJump) {
+        choice.action = BookmarkChoice::Action::ToggleRemoveOnJump;
+    } else if (command == kRemoveAllOfFile) {
+        choice.action = BookmarkChoice::Action::RemoveAllOfFile;
+    } else if (command >= kRemoveBase && command - kRemoveBase < bookmarks.size()) {
+        choice.action = BookmarkChoice::Action::Remove;
+        choice.index = command - kRemoveBase;
+    } else if (command >= kPlayBase && command - kPlayBase < bookmarks.size()) {
+        choice.action = BookmarkChoice::Action::Play;
+        choice.index = command - kPlayBase;
+    }
+    return choice;
 }
 
 PlaylistChoice ShowPlaylistMenu(HWND owner, PopupPlace place, const std::vector<std::wstring>& files, size_t current,

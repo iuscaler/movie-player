@@ -39,6 +39,8 @@ public:
     void SetPlayback(const PlaybackState& state);
     // While set, the bar shows this position instead of the playback position.
     void SetSeekPreview(std::optional<double> position);
+    // The open file's bookmarks, in seconds, marked on the seek track.
+    void SetBookmarks(std::vector<double> positions);
     void SetHoveredPart(Part part);
     void SetFullscreenState(bool fullscreen);
     void HandleFadeTimer();
@@ -76,6 +78,7 @@ private:
         int loopStartPixels = -1;  // -1 when not set.
         int loopEndPixels = -1;
         std::vector<int> chapterPixels;
+        std::vector<int> bookmarkPixels;
         bool paused = false;
         bool fullscreen = false;
         Part hovered = Part::None;
@@ -130,6 +133,7 @@ private:
 
     PlaybackState playback_;
     std::optional<double> seekPreview_;
+    std::vector<double> bookmarks_;
     Part hovered_ = Part::None;
     std::optional<Frame> lastFrame_;
 };

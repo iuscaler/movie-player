@@ -6,6 +6,7 @@
 #include <optional>
 #include <string>
 
+#include "Bookmarks.h"
 #include "MpvPlayer.h"
 #include "Playlist.h"
 #include "Shortcuts.h"
@@ -32,6 +33,8 @@ struct MenuChoice {
         AdjustVideo,
         ResetVideo,
         ResetAudioDelay,
+        AddBookmark,
+        ShowBookmarks,
     };
     Action action = Action::None;
     std::optional<int64_t> trackId;
@@ -64,6 +67,17 @@ struct PlaylistChoice {
 // Shows the playlist and its play options, and blocks until the menu closes.
 PlaylistChoice ShowPlaylistMenu(HWND owner, PopupPlace place, const std::vector<std::wstring>& files, size_t current,
                                 bool autoAdvance, RepeatMode repeat);
+
+struct BookmarkChoice {
+    enum class Action { None, Add, Play, Remove, RemoveAllOfFile, ToggleRemoveOnJump };
+    Action action = Action::None;
+    size_t index = 0;  // Into the bookmarks given, for Play and Remove.
+};
+
+// Shows the bookmarks, those of the file playing first, and blocks until the menu closes.
+// The other files' bookmarks are in a submenu for each file, and removing one is in another.
+BookmarkChoice ShowBookmarkMenu(HWND owner, PopupPlace place, const std::vector<Bookmark>& bookmarks, const std::wstring& currentFile,
+                                bool removeOnJump, const ShortcutTable& shortcuts);
 
 // A short human-readable name for a track, for menus and on-screen messages.
 std::wstring TrackLabel(const MediaTrack& track);

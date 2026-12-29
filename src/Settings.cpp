@@ -16,6 +16,7 @@ constexpr wchar_t kVideoSection[] = L"Video";
 constexpr wchar_t kSubtitleSection[] = L"Subtitle";
 constexpr wchar_t kShortcutSection[] = L"Shortcuts";
 constexpr wchar_t kPlaylistSection[] = L"Playlist";
+constexpr wchar_t kBookmarkSection[] = L"Bookmarks";
 constexpr std::array<const wchar_t*, kVideoAdjustmentCount> kAdjustmentKeys{L"Brightness", L"Contrast", L"Saturation", L"Hue", L"Gamma"};
 constexpr int kMaxAdjustment = 100;
 constexpr double kMaxVolume = 130.0;  // mpv's default volume-max.
@@ -129,6 +130,7 @@ Settings LoadSettings() {
     const std::wstring repeat = ReadText(path, kPlaylistSection, L"Repeat");
     preferences.repeat = repeat == L"one" ? RepeatMode::One : repeat == L"all" ? RepeatMode::All : RepeatMode::None;
     preferences.fitWindowOnPlaylistChange = ReadInt(path, kPlaylistSection, L"FitWindow") == 1;
+    preferences.removeBookmarkOnJump = ReadInt(path, kBookmarkSection, L"RemoveOnJump") == 1;
     settings.playlistPanelOpen = ReadInt(path, kPlaylistSection, L"PanelOpen") == 1;
     const int panelWidth = ReadInt(path, kPlaylistSection, L"PanelWidth");
     if (panelWidth >= kMinPlaylistPanelWidth && panelWidth <= kMaxPlaylistPanelWidth) {
@@ -199,6 +201,7 @@ void SaveSettings(const Settings& settings) {
     WriteText(path, kPlaylistSection, L"Repeat",
               preferences.repeat == RepeatMode::One ? L"one" : preferences.repeat == RepeatMode::All ? L"all" : L"none");
     WriteInt(path, kPlaylistSection, L"FitWindow", preferences.fitWindowOnPlaylistChange ? 1 : 0);
+    WriteInt(path, kBookmarkSection, L"RemoveOnJump", preferences.removeBookmarkOnJump ? 1 : 0);
     WriteInt(path, kPlaylistSection, L"PanelOpen", settings.playlistPanelOpen ? 1 : 0);
     WriteInt(path, kPlaylistSection, L"PanelWidth", settings.playlistPanelWidth);
     // Only changed keys are stored, so a future change to a default reaches everyone else.

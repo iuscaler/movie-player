@@ -69,6 +69,7 @@ void TakeChangedPreferences(const Preferences& before, const Preferences& after,
     take(before.autoAdvance, after.autoAdvance, stored.autoAdvance);
     take(before.repeat, after.repeat, stored.repeat);
     take(before.fitWindowOnPlaylistChange, after.fitWindowOnPlaylistChange, stored.fitWindowOnPlaylistChange);
+    take(before.removeBookmarkOnJump, after.removeBookmarkOnJump, stored.removeBookmarkOnJump);
 }
 
 // The normal-position top-left corners of the app's other windows, in any copy of it.
@@ -306,6 +307,7 @@ void MainWindow::StartPlaylist(std::vector<std::wstring> files, size_t index, co
     playlist_ = std::move(files);
     playlistIndex_ = index;
     currentRemoved_ = false;
+    pendingBookmarkSeek_.reset();
     keepWindowSize_ = false;
     CancelSeriesSearch();
     ++playlistGeneration_;
@@ -589,6 +591,7 @@ void MainWindow::PlayPlaylistItem(size_t index) {
     }
     playlistIndex_ = index;
     currentRemoved_ = false;
+    pendingBookmarkSeek_.reset();
     keepWindowSize_ = !preferences_.fitWindowOnPlaylistChange;
     OpenVideo(playlist_[index]);
     CancelOpenRetry();
@@ -713,6 +716,7 @@ void MainWindow::OpenVideo(const std::wstring& path, const std::wstring& preferr
     videoHeight_ = 0;
     currentVideoPath_ = path;
     pendingSubtitleName_.clear();
+    RefreshBookmarkMarks();
     // Language parts split out for the previous video aren't needed any more.
     std::error_code error;
     std::filesystem::remove_all(subtitleTempDirectory_, error);
@@ -977,6 +981,85 @@ void MainWindow::OpenSettings() {
     RunDialog([this] {
         ShowSettingsDialog(window_, preferences_, [this](const Preferences& preferences) { ApplyPreferences(preferences); });
     });
+}
+
+void MainWindow::RefreshBookmarkMarks() {
+    controlBar_->SetBookmarks(currentVideoPath_.empty() ? std::vector<double>{} : BookmarkPositions(currentVideoPath_));
+}
+
+void MainWindow::AddBookmarkHere() {
+    if (currentVideoPath_.empty() || playback_.fileName.empty() || !playback_.position) {
+        player_->ShowMessage(L"책갈피를 추가할 위치가 없습니다");
+        return;
+    }
+    const double position = *playback_.position;
+    if (AddBookmark(currentVideoPath_, position)) {
+        player_->ShowMessage(L"책갈피 추가 " + FormatTime(position));
+    } else {
+        player_->ShowMessage(L"이 근처에 이미 책갈피가 있습니다");
+    }
+    RefreshBookmarkMarks();
+    ShowControls();
+}
+
+void MainWindow::ShowBookmarks(PopupPlace place) {
+    const std::vector<Bookmark> bookmarks = LoadBookmarks();
+    menuOpen_ = true;
+    SetCursorHidden(false);
+    ShowControls();
+    const BookmarkChoice choice =
+        ShowBookmarkMenu(window_, place, bookmarks, currentVideoPath_, preferences_.removeBookmarkOnJump, preferences_.shortcuts);
+    menuOpen_ = false;
+    ShowControls();
+
+    switch (choice.action) {
+    case BookmarkChoice::Action::Add:
+        AddBookmarkHere();
+        break;
+    case BookmarkChoice::Action::Play:
+        GoToBookmark(bookmarks[choice.index]);
+        break;
+    case BookmarkChoice::Action::Remove:
+        RemoveBookmark(bookmarks[choice.index]);
+        RefreshBookmarkMarks();
+        player_->ShowMessage(L"책갈피 지움 " + FormatTime(bookmarks[choice.index].position));
+        break;
+    case BookmarkChoice::Action::RemoveAllOfFile:
+        RemoveBookmarksOf(currentVideoPath_);
+        RefreshBookmarkMarks();
+        player_->ShowMessage(L"이 파일의 책갈피를 모두 지웠습니다");
+        break;
+    case BookmarkChoice::Action::ToggleRemoveOnJump: {
+        const Preferences before = preferences_;
+        preferences_.removeBookmarkOnJump = !preferences_.removeBookmarkOnJump;
+        SaveCurrentSettings(&before);
+        player_->ShowMessage(std::wstring(L"이동하면 책갈피 지우기 ") + (preferences_.removeBookmarkOnJump ? L"켬" : L"끔"));
+        break;
+    }
+    case BookmarkChoice::Action::None:
+        break;
+    }
+}
+
+void MainWindow::GoToBookmark(const Bookmark& bookmark) {
+    if (!currentVideoPath_.empty() && _wcsicmp(bookmark.path.c_str(), currentVideoPath_.c_str()) == 0) {
+        SeekWithPreview(bookmark.position, true);
+        player_->ShowMessage(L"책갈피 " + FormatTime(bookmark.position));
+        ShowControls();
+    } else {
+        // Another file opens here, with its series as the list, and starts from the bookmark once it's loaded.
+        const bool local = bookmark.path.find(L"://") == std::wstring::npos;
+        if (local && GetFileAttributesW(bookmark.path.c_str()) == INVALID_FILE_ATTRIBUTES) {
+            player_->ShowMessage(L"파일을 찾을 수 없습니다: " + std::filesystem::path(bookmark.path).filename().wstring());
+            return;  // Kept, in case the drive it's on comes back.
+        }
+        StartPlaylist({bookmark.path}, 0, {}, true);
+        pendingBookmarkSeek_ = bookmark.position;
+    }
+    if (preferences_.removeBookmarkOnJump) {
+        RemoveBookmark(bookmark);
+        RefreshBookmarkMarks();
+    }
 }
 
 void MainWindow::ShowChapterList() {
@@ -1347,6 +1430,12 @@ void MainWindow::RunShortcut(ShortcutAction action) {
     case ShortcutAction::PlaylistPanel:
         TogglePlaylistPanel();
         break;
+    case ShortcutAction::BookmarkAdd:
+        AddBookmarkHere();
+        break;
+    case ShortcutAction::BookmarkList:
+        ShowBookmarks(PopupPlaceForKeys());
+        break;
     case ShortcutAction::Count:
         break;
     }
@@ -1556,6 +1645,12 @@ void MainWindow::HandleContextMenu(POINT screenPoint) {
         break;
     case MenuChoice::Action::ResetAudioDelay:
         ResetAudioDelay();
+        break;
+    case MenuChoice::Action::AddBookmark:
+        AddBookmarkHere();
+        break;
+    case MenuChoice::Action::ShowBookmarks:
+        ShowBookmarks(PopupPlace{screenPoint, false});
         break;
     case MenuChoice::Action::None:
         break;
@@ -1808,6 +1903,11 @@ void MainWindow::HandleStateChanged(const PlaybackState& state) {
         }
     }
     controlBar_->SetPlayback(state);
+    // A bookmark in another file: go there once that file has opened.
+    if (pendingBookmarkSeek_ && state.duration && !currentVideoPath_.empty() &&
+        _wcsicmp(state.fileName.c_str(), std::filesystem::path(currentVideoPath_).filename().c_str()) == 0) {
+        player_->SeekTo(*std::exchange(pendingBookmarkSeek_, std::nullopt), true);
+    }
     AnnounceIfReady();
 
     if (reachedEnd && preferences_.autoAdvance && preferences_.repeat != RepeatMode::One) {
